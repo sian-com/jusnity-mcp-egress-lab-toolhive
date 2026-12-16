@@ -33,7 +33,7 @@ if [[ "$ready_ok" -ne 1 ]]; then
   exit 1
 fi
 
-python3 - <<'PY'
+python3 -u - <<'PY'
 import json, os, subprocess, sys, urllib.error, urllib.request
 
 BASE = os.environ["BASE_URL"]
