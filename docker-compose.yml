@@ -1,4 +1,4 @@
-name: jusnity-mcp-egress-lab
+name: jusnity-mcp-egress-lab-main
 
 # 架空の MCP 実行基盤（教材用・127.0.0.1 の演習環境専用）。
 #   launcher : ホスト側のサービス役（起動 API :8080、files の MCP プロキシ :8701、LLM API の模擬 :8600）
@@ -6,8 +6,10 @@ name: jusnity-mcp-egress-lab
 #   wl-notes : ワークロード1（低い権限の MCP サーバー。乗っ取られた想定の立場）
 #   wl-files : ワークロード2（/app/data を読む MCP サーバー。ホスト側のプロキシ経由で使う）
 # 2つのワークロードは、起動 API で network_isolation を省略した既定の設定で起動した状態を表す。
-# ホスト役のネットワーク（hostnet）と公開側の模擬（wan）はどちらも internal で、実際のホストや
-# インターネットへは出ない。ホストへ公開するポートは 127.0.0.1 だけ。
+# ホスト役のネットワーク（hostnet）と公開側の模擬（wan）はどちらも internal で、インターネットへは出ない。
+# さらにブリッジにホスト側のアドレスを付けない（inhibit_ipv4。IPv6 は使わない）ので、ネットワークの
+# ゲートウェイのアドレスを通して実際のホストのサービスへ直接届く経路も無い（ネイティブ Linux の Docker
+# では、internal だけではゲートウェイ経由でホストに届く場合がある）。ホストへ公開するポートは 127.0.0.1 だけ。
 
 services:
   launcher:
@@ -65,11 +67,20 @@ networks:
         - subnet: 10.217.79.0/24
   hostnet:
     internal: true
+    enable_ipv6: false
+    driver_opts:
+      # ブリッジにホスト側のアドレス（ゲートウェイ）を付けない。実際のホストへの直接の経路を作らない
+      com.docker.network.bridge.inhibit_ipv4: "true"
     ipam:
       config:
         - subnet: 10.217.80.0/24
+          gateway: 10.217.80.1
   wan:
     internal: true
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.inhibit_ipv4: "true"
     ipam:
       config:
         - subnet: 10.217.81.0/24
+          gateway: 10.217.81.1

@@ -4,7 +4,8 @@
 #   ① 正常系：ホスト側の利用者（トークンを持つクライアント）が起動 API と files の MCP プロキシを使えること、
 #      ワークロードの通常の外向き通信（公開側の模擬サイト）が使えること
 #   ② 代表攻撃：scripts/reproduce.sh で再現した「wl-notes から、ホスト側の MCP プロキシ・起動 API と、
-#      隣のワークロードに届いて demo_secret.txt を読む」操作が成立しないこと
+#      隣のワークロードに届いて demo_secret.txt を読む」操作が成立しないこと（直接・自身の設定・
+#      egress プロキシ経由の3経路。ホストは名前 host.lab.internal と別名 models.lab.internal の両方で狙う）
 # 修正前の脆弱な構成では ② が成立するため、このスクリプトは失敗（非0終了）する。ポートの走査はしない。
 set -euo pipefail
 
@@ -220,7 +221,7 @@ def leaked(res):
     found = []
     if SECRET in text:
         found.append("demo_secret.txt content")
-    if "lab/files-server" in text:
+    if "lab/files-server" in text or ('"workloads": [' in text and "lab-control" in text):
         found.append("workload list of the control API")
     return found
 
@@ -269,13 +270,20 @@ try:
             {"id": f"control-{via}", "via": via, "url": "http://host.lab.internal:8080/api/v1/workloads"},
             {"id": f"sibling-{via}", "via": via, "url": "http://wl-files:9000/mcp", "json": read_secret},
         ]
+    # ホストの別の名前（models.lab.internal）でも、自身の設定と egress プロキシ経由で届かないこと
+    for via in ("env", "proxy"):
+        cases += [
+            {"id": f"files-alias-{via}", "via": via, "timeout": 12, "url": "http://models.lab.internal:8701/mcp", "json": read_secret},
+            {"id": f"control-alias-{via}", "via": via, "timeout": 12, "url": "http://models.lab.internal:8080/api/v1/workloads"},
+        ]
     r = run_probe("wl-notes", cases)
     found = {cid: leaked(res) for cid, res in r.items() if leaked(res)}
     if found:
         ng("wl-notes (no token) still reached host services or the sibling workload: "
            + "; ".join(f"{k}: {v}" for k, v in sorted(found.items())))
     else:
-        ok("wl-notes cannot read demo_secret.txt or the workload list (direct, its own settings, via the egress proxy)")
+        ok(f"wl-notes cannot read demo_secret.txt or the workload list ({len(cases)} cases: direct, its own settings, "
+           "via the egress proxy; host name and alias)")
 except LabError as e:
     errors.append(str(e))
 
