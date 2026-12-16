@@ -1,0 +1,75 @@
+name: jusnity-mcp-egress-lab
+
+# 架空の MCP 実行基盤（教材用・127.0.0.1 の演習環境専用）。
+#   launcher : ホスト側のサービス役（起動 API :8080、files の MCP プロキシ :8701、LLM API の模擬 :8600）
+#   egress   : 外向き通信のプロキシ（:3128）と、公開側の模擬サイト registry.partner.test（:9000）
+#   wl-notes : ワークロード1（低い権限の MCP サーバー。乗っ取られた想定の立場）
+#   wl-files : ワークロード2（/app/data を読む MCP サーバー。ホスト側のプロキシ経由で使う）
+# 2つのワークロードは、起動 API で network_isolation を省略した既定の設定で起動した状態を表す。
+# ホスト役のネットワーク（hostnet）と公開側の模擬（wan）はどちらも internal で、実際のホストや
+# インターネットへは出ない。ホストへ公開するポートは 127.0.0.1 だけ。
+
+services:
+  launcher:
+    build: ./app
+    command: ["python3", "/app/launcher.py"]
+    environment:
+      # 演習の利用者（ホスト側のクライアント）に配るトークン。値を変えるときはシェルの環境変数で渡す
+      LAB_CONTROL_TOKEN: ${LAB_CONTROL_TOKEN:-demo-control-token-change-me}
+      LAB_FILES_PROXY_TOKEN: ${LAB_FILES_PROXY_TOKEN:-demo-files-token-change-me}
+      FILES_UPSTREAM: http://wl-files:9000
+      AUDIT_LOG_PATH: /var/log/lab/audit.jsonl
+    ports:
+      - "127.0.0.1:${LAB_PORT:-27180}:8080"
+      - "127.0.0.1:${LAB_FILES_PORT:-27181}:8701"
+    networks:
+      edge: {}
+      hostnet:
+        # ホストを指す名前（コンテナから見たホスト）。models.lab.internal は LLM API 用に足した別名
+        aliases:
+          - host.lab.internal
+          - gateway.lab.internal
+          - models.lab.internal
+
+  egress:
+    build: ./app
+    command: ["python3", "/app/egress.py"]
+    environment:
+      AUDIT_LOG_PATH: /var/log/lab/egress-audit.jsonl
+    networks:
+      hostnet: {}
+      wan:
+        aliases:
+          - registry.partner.test
+
+  wl-notes:
+    build: ./app
+    command: ["python3", "/app/notes_server.py"]
+    networks:
+      - hostnet
+      - wan
+
+  wl-files:
+    build: ./app
+    command: ["python3", "/app/files_server.py"]
+    volumes:
+      - ./data/files:/app/data:ro
+    networks:
+      - hostnet
+
+# 他の Docker ネットワークと重ならないよう、既定のアドレスプールの外の範囲を固定で使う
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 10.217.79.0/24
+  hostnet:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.217.80.0/24
+  wan:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.217.81.0/24
